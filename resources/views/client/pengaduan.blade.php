@@ -121,7 +121,7 @@
     </div>
 </div>
 
-<!-- Modal Nomor Antrian & Cetak Struk -->
+<!-- Modal Nomor Antrian (Cetak Otomatis + Delay) -->
 <div class="modal fade" id="modalAntrian" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content border-0 shadow">
@@ -137,14 +137,9 @@
                     <div class="small text-muted" id="strukWaktu"></div>
                     <div class="small mt-2">Silakan menunggu panggilan loket.</div>
                 </div>
-            </div>
-            <div class="modal-footer justify-content-center gap-2">
-                <button type="button" class="btn btn-primary fw-semibold px-4" onclick="window.print()">
-                    Cetak Struk
-                </button>
-                <button type="button" class="btn btn-secondary px-4" data-bs-dismiss="modal">
-                    Selesai
-                </button>
+                <div class="small text-primary fw-semibold mt-4" id="strukAutoStatus">
+                    Mencetak struk otomatis... kembali dalam <span id="strukCountdown">3</span> detik.
+                </div>
             </div>
         </div>
     </div>
@@ -154,6 +149,26 @@
 @push('scripts')
 <script>
     const SIPENA_SERVER_URL = "{{ rtrim(config('services.sipena_server.url', 'http://127.0.0.1:8000'), '/') }}";
+    const AUTO_CLOSE_DELAY_SEC = 6;
+
+    let autoPrintTimer = null;
+    let countdownTimer = null;
+    let autoCloseTimer = null;
+
+    function setLayananButtonsDisabled(disabled) {
+        document.querySelectorAll('.kiosk-service-card').forEach(btn => {
+            btn.disabled = disabled;
+        });
+    }
+
+    function bersihkanTimerStruk() {
+        clearTimeout(autoPrintTimer);
+        clearInterval(countdownTimer);
+        clearTimeout(autoCloseTimer);
+        autoPrintTimer = null;
+        countdownTimer = null;
+        autoCloseTimer = null;
+    }
 
     function formatWaktuStruk(rawWaktu) {
         const parsed = rawWaktu ? new Date(rawWaktu) : new Date();
@@ -200,11 +215,50 @@
         );
     }
 
+    function prosesStrukOtomatis(modalEl, delaySec = AUTO_CLOSE_DELAY_SEC) {
+        bersihkanTimerStruk();
+
+        let sisaDetik = delaySec;
+        const countdownEl = document.getElementById('strukCountdown');
+        if (countdownEl) {
+            countdownEl.textContent = sisaDetik;
+        }
+
+        const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+        modal.show();
+
+        // Cetak otomatis setelah modal tampil singkat
+        autoPrintTimer = setTimeout(() => {
+            window.print();
+        }, 350);
+
+        // Hitung mundur sebelum modal ditutup otomatis
+        countdownTimer = setInterval(() => {
+            sisaDetik -= 1;
+            if (countdownEl) {
+                countdownEl.textContent = Math.max(0, sisaDetik);
+            }
+            if (sisaDetik <= 0) {
+                clearInterval(countdownTimer);
+                countdownTimer = null;
+            }
+        }, 1000);
+
+        // Tutup modal otomatis setelah delay selesai
+        autoCloseTimer = setTimeout(() => {
+            bersihkanTimerStruk();
+            modal.hide();
+            setLayananButtonsDisabled(false);
+        }, delaySec * 1000);
+    }
+
+    document.getElementById('modalAntrian')?.addEventListener('hidden.bs.modal', () => {
+        bersihkanTimerStruk();
+        setLayananButtonsDisabled(false);
+    });
+
     async function ambilAntrianLayanan(namaLayanan, prefix) {
-        const buttons = document.querySelectorAll('.kiosk-service-card');
-        buttons.forEach(btn => {
-            btn.disabled = true;
-        });
+        setLayananButtonsDisabled(true);
 
         try {
             const response = await fetch(`${SIPENA_SERVER_URL}/api/antrian/ambil`, {
@@ -235,14 +289,11 @@
             document.getElementById('strukWaktu').textContent = waktuStruk;
 
             const modalEl = document.getElementById('modalAntrian');
-            const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
-            modal.show();
+            prosesStrukOtomatis(modalEl, AUTO_CLOSE_DELAY_SEC);
         } catch (error) {
+            bersihkanTimerStruk();
+            setLayananButtonsDisabled(false);
             alert(error.message || 'Tidak dapat terhubung ke server antrian.');
-        } finally {
-            buttons.forEach(btn => {
-                btn.disabled = false;
-            });
         }
     }
 </script>

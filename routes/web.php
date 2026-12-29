@@ -14,7 +14,7 @@ Route::get('/cek-status', [PengaduanController::class, 'cekStatus'])->name('clie
 Route::prefix('cso')->name('client.cso.')->group(function () {
     Route::get('/', [CsoController::class, 'index'])->name('index');
     Route::post('/aksi', [CsoController::class, 'aksi'])->name('aksi');
-    Route::post('/update-tiket', [CsoController::class, 'updateTiket'])->name('updateTiket');
+    
 });
 
 // 3. Display Antrian TV Ruang Tunggu

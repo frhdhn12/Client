@@ -6,7 +6,7 @@
     $daftarMenunggu = collect(Arr::wrap($daftarMenunggu ?? ($menunggu ?? [])));
     $daftarHold = collect(Arr::wrap($daftarHold ?? ($holdList ?? [])));
     $riwayatSelesai = collect(Arr::wrap($riwayatSelesai ?? []));
-    $daftarPengaduan = collect(Arr::wrap($daftarPengaduan ?? []));
+    $daftarLog = collect(Arr::wrap($daftarLog ?? []));
 
     $waktuPanggilRaw = data_get($sedangDilayani, 'waktu_panggil');
     $startTs = null;
@@ -28,8 +28,8 @@
         }
     }
 
-    $tiketAktif = data_get($sedangDilayani, 'pengaduan');
     $serverBaseUrl = rtrim(config('services.sipena_server.url', env('SERVER_API_URL', 'http://127.0.0.1:8001')), '/');
+    $bisaFreshCall = !$sedangDilayani && $daftarMenunggu->isNotEmpty();
 @endphp
 <!DOCTYPE html>
 <html lang="id">
@@ -100,13 +100,11 @@
                 <a href="{{ route('client.display.index') }}" target="_blank" class="btn btn-outline-primary btn-sm fw-semibold">
                     Buka Display TV
                 </a>
-                <a href="{{ route('client.pengaduan.index') }}" class="btn btn-outline-secondary btn-sm fw-semibold">
-                    Portal Pelanggan
-                </a>
 
                 <span class="small text-muted d-none d-md-inline ms-2">
                     Petugas: <strong class="text-dark">{{ session('cso_petugas_nama', 'CSO') }}</strong>
                 </span>
+
                 <form action="{{ $serverBaseUrl }}/api/cso/logout" method="POST" class="d-inline">
                     <button type="submit" class="btn btn-outline-danger btn-sm fw-semibold">
                         Logout
@@ -148,13 +146,14 @@
 
         <div class="row g-4">
 
-            <!-- Kolom Kiri: Kontrol Panggilan & Tiket Aktif -->
+            <!-- Kolom Kiri: Kontrol Panggilan -->
             <div class="col-lg-7">
 
                 <!-- Kartu Nomor Sedang Dilayani -->
                 <div class="card border-0 shadow-sm mb-4">
                     <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
                         <h6 class="mb-0 fw-bold text-secondary">Layanan Aktif — {{ $loketAktif }}</h6>
+
                         @if($sedangDilayani && $startTs)
                             <span class="badge bg-dark timer-badge"
                                   id="transaksiTimer"
@@ -165,8 +164,8 @@
                             <span class="badge bg-light text-muted border timer-badge">00:00:00</span>
                         @endif
                     </div>
-                    <div class="card-body p-4">
 
+                    <div class="card-body p-4">
                         @if($sedangDilayani)
                             <div class="nomor-aktif-box p-4 mb-4 d-flex justify-content-between align-items-center flex-wrap gap-3">
                                 <div>
@@ -178,89 +177,16 @@
                                         Dipanggil pukul {{ $waktuPanggilFormatted }} WIB
                                     </div>
                                 </div>
+
                                 <div class="text-sm-end">
                                     <div class="small opacity-75">Loket Pelayanan</div>
                                     <div class="fs-5 fw-bold">{{ data_get($sedangDilayani, 'loket', $loketAktif) }}</div>
-                                    @if(!empty(data_get($tiketAktif, 'kode_tiket')))
-                                        <div class="mt-2">
-                                            <span class="badge bg-white text-primary fw-bold">
-                                                {{ data_get($tiketAktif, 'kode_tiket') }}
-                                            </span>
-                                        </div>
-                                    @endif
                                 </div>
                             </div>
 
-                            <!-- Detail Pengaduan Terkait -->
-                            @if($tiketAktif)
-                                <div class="bg-light p-3 rounded border mb-4 small">
-                                    <div class="row g-2">
-                                        <div class="col-sm-6">
-                                            <span class="text-muted">Pelapor:</span>
-                                            <strong class="text-dark">{{ data_get($tiketAktif, 'nama_pelapor', '-') }}</strong>
-                                            <span class="text-muted">(ID: {{ data_get($tiketAktif, 'id_pelanggan', '-') }})</span>
-                                        </div>
-                                        <div class="col-sm-6">
-                                            <span class="text-muted">No. HP:</span>
-                                            <strong class="text-dark">{{ data_get($tiketAktif, 'no_hp', '-') }}</strong>
-                                        </div>
-                                        <div class="col-sm-6">
-                                            <span class="text-muted">Kategori:</span>
-                                            <strong class="text-primary">{{ data_get($tiketAktif, 'kategori', '-') }}</strong>
-                                        </div>
-                                        <div class="col-sm-6">
-                                            <span class="text-muted">Status Tiket:</span>
-                                            <span class="badge bg-info text-dark">{{ data_get($tiketAktif, 'status', '-') }}</span>
-                                        </div>
-                                        <div class="col-12">
-                                            <span class="text-muted">Alamat / Lokasi:</span>
-                                            <strong class="text-dark">{{ data_get($tiketAktif, 'alamat_lokasi', '-') }}</strong>
-                                        </div>
-                                        <div class="col-12">
-                                            <span class="text-muted d-block mb-1">Rincian Keluhan:</span>
-                                            <div class="p-2 bg-white rounded border text-dark">{{ data_get($tiketAktif, 'deskripsi', '-') }}</div>
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <!-- Form Update Status & Catatan CSO -->
-                                <form action="{{ route('client.cso.updateTiket') }}" method="POST" class="border-top pt-3 mb-4">
-                                    @csrf
-                                    <input type="hidden" name="pengaduan_id" value="{{ data_get($tiketAktif, 'id') }}">
-                                    <input type="hidden" name="kode_tiket" value="{{ data_get($tiketAktif, 'kode_tiket') }}">
-                                    <div class="row g-2 align-items-end">
-                                        <div class="col-md-5">
-                                            <label class="form-label small fw-semibold">Update Status Tiket</label>
-                                            @php $statusSaatIni = data_get($tiketAktif, 'status'); @endphp
-                                            <select name="status_tiket" class="form-select form-select-sm">
-                                                @foreach([
-                                                    'Menunggu Verifikasi CSO',
-                                                    'Sedang Ditangani CSO (' . $loketAktif . ')',
-                                                    'Diteruskan ke Tim Teknis Lapangan',
-                                                    'Menunggu Konfirmasi Pelanggan',
-                                                    'Selesai Ditangani CSO',
-                                                ] as $statusOption)
-                                                    <option value="{{ $statusOption }}" {{ $statusSaatIni === $statusOption ? 'selected' : '' }}>
-                                                        {{ $statusOption }}
-                                                    </option>
-                                                @endforeach
-                                            </select>
-                                        </div>
-                                        <div class="col-md-5">
-                                            <label class="form-label small fw-semibold">Catatan Petugas CSO</label>
-                                            <input type="text" name="catatan_cso" class="form-control form-control-sm"
-                                                   placeholder="Catatan tindak lanjut..." value="{{ data_get($tiketAktif, 'catatan_cso', '') }}">
-                                        </div>
-                                        <div class="col-md-2 d-grid">
-                                            <button type="submit" class="btn btn-sm btn-secondary fw-semibold">Simpan</button>
-                                        </div>
-                                    </div>
-                                </form>
-                            @endif
-
                             <!-- Tombol Aksi Antrian Aktif -->
                             <div class="d-flex flex-wrap gap-2">
-                                <form action="{{ route('client.cso.aksi') }}" method="POST">
+                                <form action="{{ route('client.cso.aksi') }}" method="POST" onsubmit="disableSubmit(this)">
                                     @csrf
                                     <input type="hidden" name="action" value="recall">
                                     <input type="hidden" name="loket" value="{{ $loketAktif }}">
@@ -270,7 +196,7 @@
                                     </button>
                                 </form>
 
-                                <form action="{{ route('client.cso.aksi') }}" method="POST">
+                                <form action="{{ route('client.cso.aksi') }}" method="POST" onsubmit="disableSubmit(this)">
                                     @csrf
                                     <input type="hidden" name="action" value="hold">
                                     <input type="hidden" name="loket" value="{{ $loketAktif }}">
@@ -280,7 +206,7 @@
                                     </button>
                                 </form>
 
-                                <form action="{{ route('client.cso.aksi') }}" method="POST">
+                                <form action="{{ route('client.cso.aksi') }}" method="POST" onsubmit="disableSubmit(this)">
                                     @csrf
                                     <input type="hidden" name="action" value="transfer">
                                     <input type="hidden" name="loket" value="{{ $loketAktif }}">
@@ -290,7 +216,7 @@
                                     </button>
                                 </form>
 
-                                <form action="{{ route('client.cso.aksi') }}" method="POST" class="ms-auto">
+                                <form action="{{ route('client.cso.aksi') }}" method="POST" class="ms-auto" onsubmit="disableSubmit(this)">
                                     @csrf
                                     <input type="hidden" name="action" value="finish">
                                     <input type="hidden" name="loket" value="{{ $loketAktif }}">
@@ -303,63 +229,71 @@
                         @else
                             <div class="text-center py-4">
                                 <p class="text-muted mb-3">Belum ada antrian aktif di <strong>{{ $loketAktif }}</strong>.</p>
-                                <form action="{{ route('client.cso.aksi') }}" method="POST" class="d-inline">
+
+                                <form action="{{ route('client.cso.aksi') }}" method="POST" class="d-inline" onsubmit="disableSubmit(this)">
                                     @csrf
                                     <input type="hidden" name="action" value="fresh_call">
                                     <input type="hidden" name="loket" value="{{ $loketAktif }}">
-                                    <button type="submit" class="btn btn-primary btn-lg px-4 fw-semibold"
-                                            {{ $daftarMenunggu->isEmpty() ? 'disabled' : '' }}>
+                                    <button type="submit"
+                                            id="btnFreshCall"
+                                            class="btn btn-primary btn-lg px-4 fw-semibold"
+                                            {{ $bisaFreshCall ? '' : 'disabled' }}>
                                         Fresh Call (Panggil Antrian Berikutnya)
                                     </button>
                                 </form>
+
                                 @if($daftarMenunggu->isEmpty())
-                                    <div class="small text-muted mt-2">Antrian menunggu kosong saat ini.</div>
+                                    <div class="small text-muted mt-2">Belum ada antrian yang tercetak / menunggu saat ini.</div>
                                 @endif
                             </div>
                         @endif
-
                     </div>
                 </div>
 
-                <!-- Daftar Pengaduan Terbaru -->
+                <!-- Tabel Status & Riwayat Antrian -->
                 <div class="card border-0 shadow-sm">
-                    <div class="card-header bg-white py-3">
-                        <h6 class="mb-0 fw-bold text-secondary">Daftar Tiket Pengaduan Terbaru</h6>
+                    <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+                        <div>
+                            <h6 class="mb-0 fw-bold text-secondary">STATUS & RIWAYAT ANTRIAN</h6>
+                            <small class="text-muted">Status hanya Selesai atau Belum Selesai</small>
+                        </div>
+                        <span class="badge bg-secondary rounded-pill">{{ $daftarLog->count() }} Antrian</span>
                     </div>
+
                     <div class="table-responsive">
-                        <table class="table table-hover align-middle mb-0 small">
-                            <thead class="table-light">
+                        <table class="table table-hover align-middle mb-0">
+                            <thead class="table-light small">
                                 <tr>
-                                    <th>Kode Tiket</th>
-                                    <th>Pelapor</th>
-                                    <th>Kategori</th>
-                                    <th>Antrian</th>
-                                    <th>Status</th>
+                                    <th style="width: 60px;">NO</th>
+                                    <th style="width: 110px;">ANTRIAN</th>
+                                    <th>DESCRIPTION</th>
+                                    <th style="width: 140px;">STATUS</th>
                                 </tr>
                             </thead>
-                            <tbody>
-                                @forelse($daftarPengaduan as $item)
+                            <tbody class="small">
+                                @forelse($daftarLog as $i => $row)
+                                    @php
+                                        $statusLabel = data_get($row, 'status_label', 'Belum Selesai') === 'Selesai'
+                                            ? 'Selesai'
+                                            : 'Belum Selesai';
+                                    @endphp
                                     <tr>
-                                        <td class="fw-semibold text-primary">{{ data_get($item, 'kode_tiket', '-') }}</td>
+                                        <td>{{ $i + 1 }}</td>
+                                        <td class="fw-bold text-dark">{{ data_get($row, 'nomor_antrian', '-') }}</td>
+                                        <td>{{ data_get($row, 'deskripsi', '-') }}</td>
                                         <td>
-                                            <div>{{ data_get($item, 'nama_pelapor', '-') }}</div>
-                                            <small class="text-muted">ID: {{ data_get($item, 'id_pelanggan', '-') }}</small>
-                                        </td>
-                                        <td>{{ data_get($item, 'kategori', '-') }}</td>
-                                        <td>
-                                            @if(!empty(data_get($item, 'antrian.nomor_antrian')))
-                                                <span class="badge bg-secondary">{{ data_get($item, 'antrian.nomor_antrian') }}</span>
-                                            @elseif(!empty(data_get($item, 'nomor_antrian')))
-                                                <span class="badge bg-secondary">{{ data_get($item, 'nomor_antrian') }}</span>
+                                            @if($statusLabel === 'Selesai')
+                                                <span class="badge bg-success">Selesai</span>
                                             @else
-                                                <span class="text-muted">-</span>
+                                                <span class="badge bg-warning text-dark">Belum Selesai</span>
                                             @endif
                                         </td>
-                                        <td><span class="badge bg-info text-dark">{{ data_get($item, 'status', '-') }}</span></td>
                                     </tr>
                                 @empty
                                     <tr>
-                                        <td colspan="5" class="text-center py-4 text-muted">Belum ada data pengaduan masuk.</td>
+                                        <td colspan="4" class="text-center py-4 text-muted">
+                                            Belum ada data antrian.
+                                        </td>
                                     </tr>
                                 @endforelse
                             </tbody>
@@ -378,20 +312,12 @@
                         <h6 class="mb-0 fw-bold text-secondary">Antrian Menunggu</h6>
                         <span class="badge bg-primary rounded-pill">{{ $daftarMenunggu->count() }}</span>
                     </div>
+
                     <div class="list-group list-group-flush" style="max-height: 260px; overflow-y: auto;">
                         @forelse($daftarMenunggu as $antri)
                             <div class="list-group-item d-flex justify-content-between align-items-center py-2 px-3">
                                 <div>
                                     <span class="fw-bold text-dark">{{ data_get($antri, 'nomor_antrian', '-') }}</span>
-                                    @if(!empty(data_get($antri, 'pengaduan.nama_pelapor')))
-                                        <div class="small text-muted">
-                                            {{ data_get($antri, 'pengaduan.nama_pelapor') }} &bull; {{ data_get($antri, 'pengaduan.kategori') }}
-                                        </div>
-                                    @elseif(!empty(data_get($antri, 'nama_pelapor')))
-                                        <div class="small text-muted">
-                                            {{ data_get($antri, 'nama_pelapor') }} &bull; {{ data_get($antri, 'kategori') }}
-                                        </div>
-                                    @endif
                                 </div>
                                 <span class="badge bg-light text-secondary border">Menunggu</span>
                             </div>
@@ -409,18 +335,15 @@
                         <h6 class="mb-0 fw-bold text-secondary">Daftar Hold</h6>
                         <span class="badge bg-warning text-dark rounded-pill">{{ $daftarHold->count() }}</span>
                     </div>
+
                     <div class="list-group list-group-flush">
                         @forelse($daftarHold as $index => $holdItem)
                             <div class="list-group-item d-flex justify-content-between align-items-center py-2 px-3">
                                 <div>
                                     <span class="fw-bold text-dark">{{ data_get($holdItem, 'nomor_antrian', '-') }}</span>
-                                    @if(!empty(data_get($holdItem, 'pengaduan.nama_pelapor')))
-                                        <div class="small text-muted">{{ data_get($holdItem, 'pengaduan.nama_pelapor') }}</div>
-                                    @elseif(!empty(data_get($holdItem, 'nama_pelapor')))
-                                        <div class="small text-muted">{{ data_get($holdItem, 'nama_pelapor') }}</div>
-                                    @endif
                                 </div>
-                                <form action="{{ route('client.cso.aksi') }}" method="POST">
+
+                                <form action="{{ route('client.cso.aksi') }}" method="POST" onsubmit="disableSubmit(this)">
                                     @csrf
                                     <input type="hidden" name="action" value="recall_hold">
                                     <input type="hidden" name="index" value="{{ $index }}">
@@ -445,16 +368,12 @@
                         <h6 class="mb-0 fw-bold text-secondary">Riwayat Selesai Hari Ini</h6>
                         <span class="badge bg-success rounded-pill">{{ $riwayatSelesai->count() }}</span>
                     </div>
+
                     <div class="list-group list-group-flush" style="max-height: 220px; overflow-y: auto;">
                         @forelse($riwayatSelesai as $selesaiItem)
                             <div class="list-group-item d-flex justify-content-between align-items-center py-2 px-3 small">
                                 <div>
                                     <strong class="text-dark">{{ data_get($selesaiItem, 'nomor_antrian', '-') }}</strong>
-                                    @if(!empty(data_get($selesaiItem, 'pengaduan.nama_pelapor')))
-                                        <span class="text-muted">- {{ data_get($selesaiItem, 'pengaduan.nama_pelapor') }}</span>
-                                    @elseif(!empty(data_get($selesaiItem, 'nama_pelapor')))
-                                        <span class="text-muted">- {{ data_get($selesaiItem, 'nama_pelapor') }}</span>
-                                    @endif
                                 </div>
                                 <span class="text-muted">{{ data_get($selesaiItem, 'waktu_selesai', '-') }}</span>
                             </div>
@@ -467,15 +386,23 @@
                 </div>
 
             </div>
-
         </div>
     </div>
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
     <script>
+        function disableSubmit(form) {
+            const btn = form.querySelector('button[type="submit"]');
+            if (btn) {
+                btn.disabled = true;
+            }
+        }
+
         const timerEl = document.getElementById('transaksiTimer');
+
         if (timerEl && timerEl.dataset.startTs) {
             const startTs = parseInt(timerEl.dataset.startTs, 10);
+
             if (!Number.isNaN(startTs)) {
                 const nowTs = Math.floor(Date.now() / 1000);
                 let elapsed = Math.max(0, nowTs - startTs);
@@ -484,6 +411,7 @@
                     const jam = String(Math.floor(elapsed / 3600)).padStart(2, '0');
                     const menit = String(Math.floor((elapsed % 3600) / 60)).padStart(2, '0');
                     const detik = String(elapsed % 60).padStart(2, '0');
+
                     timerEl.textContent = `${jam}:${menit}:${detik}`;
                     elapsed++;
                 }

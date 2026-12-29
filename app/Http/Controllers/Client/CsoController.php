@@ -11,7 +11,13 @@ class CsoController extends Controller
 {
     private function api(): PendingRequest
     {
-        $baseUrl = rtrim(config('services.sipena_server.url', env('SERVER_API_URL', 'http://127.0.0.1:8001')), '/');
+        $baseUrl = rtrim(
+            config(
+                'services.sipena_server.url',
+                env('SERVER_API_URL', 'http://127.0.0.1:8001')
+            ),
+            '/'
+        );
 
         $request = Http::baseUrl($baseUrl)
             ->acceptJson()
@@ -24,19 +30,77 @@ class CsoController extends Controller
         return $request;
     }
 
+    private function buildLogTable(array $holdList, array $transferList, array $riwayatSelesai): array
+    {
+        $rows = [];
+
+        foreach ($holdList as $item) {
+            $catatan = trim((string) data_get($item, 'keterangan', data_get($item, 'catatan', '')));
+            $waktu = data_get($item, 'waktu_hold', data_get($item, 'waktu', '-'));
+            $deskripsi = 'Hold' . ($catatan !== '' ? " - {$catatan}" : '') . ($waktu !== '-' ? " (Pukul {$waktu})" : '');
+
+            $rows[] = [
+                'id'            => data_get($item, 'id'),
+                'nomor_antrian' => data_get($item, 'nomor_antrian', '-'),
+                'deskripsi'     => $deskripsi,
+                'status_label'  => 'Belum Selesai',
+                'can_recall'    => true,
+            ];
+        }
+
+        foreach ($transferList as $item) {
+            $tujuan = trim((string) data_get($item, 'tujuan_transfer', data_get($item, 'keterangan', '')));
+            $waktu = data_get($item, 'waktu_transfer', data_get($item, 'waktu', '-'));
+            $deskripsi = 'Transfer' . ($tujuan !== '' ? " ({$tujuan})" : '') . ($waktu !== '-' ? " (Pukul {$waktu})" : '');
+
+            $rows[] = [
+                'id'            => data_get($item, 'id'),
+                'nomor_antrian' => data_get($item, 'nomor_antrian', '-'),
+                'deskripsi'     => $deskripsi,
+                'status_label'  => 'Belum Selesai',
+                'can_recall'    => false,
+            ];
+        }
+
+        foreach ($riwayatSelesai as $item) {
+            $waktu = data_get($item, 'waktu_selesai', data_get($item, 'waktu', '-'));
+            $deskripsi = 'Selesai dilayani' . ($waktu !== '-' ? " (Pukul {$waktu})" : '');
+
+            $rows[] = [
+                'id'            => data_get($item, 'id'),
+                'nomor_antrian' => data_get($item, 'nomor_antrian', '-'),
+                'deskripsi'     => $deskripsi,
+                'status_label'  => 'Selesai',
+                'can_recall'    => false,
+            ];
+        }
+
+        return $rows;
+    }
+
     private function fallbackState(): array
     {
+        $holdList = session('cso_hold_list', []);
+        $transferList = session('cso_transfer_list', []);
+        $riwayatSelesai = session('cso_riwayat_selesai', []);
+
         return [
-            'aktif'       => session('cso_antrian_aktif'),
-            'menunggu'    => session('cso_antrian_menunggu', []),
-            'holdList'    => session('cso_hold_list', []),
-            'counterName' => session('cso_loket', 'Loket 1'),
+            'aktif'          => session('cso_antrian_aktif'),
+            'menunggu'       => session('cso_antrian_menunggu', []),
+            'holdList'       => $holdList,
+            'riwayatSelesai' => $riwayatSelesai,
+            'daftarLog'      => $this->buildLogTable($holdList, $transferList, $riwayatSelesai),
+            'counterName'    => session('cso_loket', 'Loket 1'),
         ];
     }
 
     public function index(Request $request)
     {
-        $loket = $request->query('loket', session('cso_loket', 'Loket 1'));
+        $loket = $request->query(
+            'loket',
+            session('cso_loket', 'Loket 1')
+        );
+
         session(['cso_loket' => $loket]);
 
         try {
@@ -46,16 +110,28 @@ class CsoController extends Controller
 
             if ($response->successful()) {
                 $data = $response->json();
+                $holdList = $data['hold_list'] ?? [];
+                $transferList = $data['transfer_list'] ?? [];
+                $riwayatSelesai = $data['riwayat_selesai'] ?? [];
 
                 return view('client.cso', [
-                    'aktif'       => $data['aktif'] ?? null,
-                    'menunggu'    => $data['menunggu'] ?? [],
-                    'holdList'    => $data['hold_list'] ?? $data['holdList'] ?? [],
-                    'counterName' => $data['counter_name'] ?? $loket,
+                    'aktif'          => $data['aktif'] ?? null,
+                    'menunggu'       => $data['menunggu'] ?? [],
+                    'holdList'       => $holdList,
+                    'riwayatSelesai' => $riwayatSelesai,
+                    'daftarLog'      => $this->buildLogTable($holdList, $transferList, $riwayatSelesai),
+                    'counterName'    => $data['counter_name'] ?? $loket,
                 ]);
             }
+
+            logger()->warning('API CSO dashboard gagal.', [
+                'status' => $response->status(),
+                'body'   => $response->body(),
+            ]);
         } catch (\Throwable $e) {
-            // Jika server belum aktif, gunakan state sementara di session agar view tetap tampil
+            logger()->error('Koneksi API CSO gagal.', [
+                'error' => $e->getMessage(),
+            ]);
         }
 
         return view('client.cso', $this->fallbackState());
@@ -63,47 +139,54 @@ class CsoController extends Controller
 
     public function aksi(Request $request)
     {
+        $action = $request->input('action');
+
+        if ($action === 'fresh_call') {
+            $menunggu = session('cso_antrian_menunggu', null);
+            if (is_array($menunggu) && count($menunggu) === 0) {
+                return back()->with('warning', 'Belum ada antrian yang tercetak / menunggu.');
+            }
+        }
+
         $payload = [
-            'action'          => $request->input('action'),
+            'action'          => $action,
+            'antrian_id'      => $request->input('antrian_id'),
             'index'           => $request->input('index'),
-            'tujuan_transfer' => $request->input('tujuan_transfer', 'Tim Teknis Lapangan'),
+            'tujuan_transfer' => $request->input(
+                'tujuan_transfer',
+                'Tim Teknis Lapangan'
+            ),
             'loket'           => session('cso_loket', 'Loket 1'),
         ];
 
         try {
-            $response = $this->api()->post('/api/cso/aksi', $payload);
+            $response = $this->api()->post(
+                '/api/cso/aksi',
+                $payload
+            );
 
             if ($response->successful()) {
                 $body = $response->json();
-                $flashType = $body['flash_type'] ?? 'success';
-                $message = $body['message'] ?? 'Aksi antrian berhasil diproses.';
 
-                return back()->with($flashType, $message);
+                return back()->with(
+                    $body['flash_type'] ?? 'success',
+                    $body['message'] ?? 'Aksi antrean berhasil diproses.'
+                );
             }
 
-            $errorMsg = $response->json('message') ?? 'Gagal memproses aksi antrian dari server.';
+            $errorMsg = $response->json('message')
+                ?? 'Gagal memproses aksi antrean dari server.';
+
             return back()->with('warning', $errorMsg);
         } catch (\Throwable $e) {
-            return back()->with('error', 'Tidak dapat terhubung ke web server.');
-        }
-    }
-
-    public function updateTiket(Request $request)
-    {
-        try {
-            $response = $this->api()->put('/api/cso/tiket', [
-                'kode_tiket'   => $request->input('kode_tiket'),
-                'status_tiket' => $request->input('status_tiket'),
-                'catatan_cso'  => $request->input('catatan_cso', ''),
+            logger()->error('Aksi CSO gagal.', [
+                'error' => $e->getMessage(),
             ]);
 
-            if ($response->successful()) {
-                return back()->with('success', $response->json('message') ?? 'Status & catatan tiket berhasil diperbarui.');
-            }
-
-            return back()->with('warning', $response->json('message') ?? 'Gagal memperbarui tiket.');
-        } catch (\Throwable $e) {
-            return back()->with('error', 'Tidak dapat terhubung ke web server.');
+            return back()->with(
+                'error',
+                'Tidak dapat terhubung ke web server.'
+            );
         }
     }
 }
